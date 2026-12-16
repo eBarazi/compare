@@ -114,14 +114,18 @@ jobs:
             trap 'docker logs txt-compose-test; docker rm -f txt-compose-test' EXIT
 
             base=http://127.0.0.1:8480
-            curl -fsS --retry 15 --retry-connrefused --retry-delay 1 \
+            echo "Waiting for Nginx to start on $platform"
+            curl -fsS --connect-timeout 2 --max-time 10 \
+              --retry 30 --retry-all-errors --retry-delay 1 --retry-max-time 60 \
               "$base/" -o "$RUNNER_TEMP/txt-compose-index.html"
+            echo "Nginx ready: validating homepage, licence and source archive ($platform)"
             grep -q 'James Patton' "$RUNNER_TEMP/txt-compose-index.html"
             grep -q '/source.tar.gz' "$RUNNER_TEMP/txt-compose-index.html"
             curl -fsS "$base/LICENSE" | cmp - "$RUNNER_TEMP/LICENSE"
             curl -fsS "$base/NOTICE" | cmp - "$RUNNER_TEMP/NOTICE"
             curl -fsS "$base/source.tar.gz" | cmp - "$RUNNER_TEMP/txt-compose-source.tar.gz"
 
+            echo "Smoke test passed: $platform"
             docker rm -f txt-compose-test
             trap - EXIT
           done
