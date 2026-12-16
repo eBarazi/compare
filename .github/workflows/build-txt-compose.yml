@@ -94,3 +94,44 @@ jobs:
 
       - name: Build, smoke-test and publish both architectures
         if: steps.check.outputs.skip != 'true'
+        shell: bash
+        run: |
+          labels=(
+            --label "org.opencontainers.image.title=txt-compose"
+            --label "org.opencontainers.image.version=$TAG"
+            --label "org.opencontainers.image.revision=$UPSTREAM_SHA"
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+            --label "org.opencontainers.image.url=https://github.com/JamesClayPatton/text-compare-lite/tree/$UPSTREAM_SHA"
+            --label "org.opencontainers.image.licenses=AGPL-3.0-only"
+          )
+
+          for platform in linux/amd64 linux/arm64; do
+            docker buildx build --platform "$platform" --load \
+              "${labels[@]}" -t "$IMAGE:test" ./source
+
+            docker run -d --platform "$platform" --name txt-compose-test \
+              -p 127.0.0.1:8480:80 "$IMAGE:test"
+            trap 'docker logs txt-compose-test; docker rm -f txt-compose-test' EXIT
+
+            base=http://127.0.0.1:8480
+            curl -fsS --retry 15 --retry-connrefused --retry-delay 1 \
+              "$base/" -o "$RUNNER_TEMP/txt-compose-index.html"
+            grep -q 'James Patton' "$RUNNER_TEMP/txt-compose-index.html"
+            grep -q '/source.tar.gz' "$RUNNER_TEMP/txt-compose-index.html"
+            curl -fsS "$base/LICENSE" | cmp - "$RUNNER_TEMP/LICENSE"
+            curl -fsS "$base/NOTICE" | cmp - "$RUNNER_TEMP/NOTICE"
+            curl -fsS "$base/source.tar.gz" | cmp - "$RUNNER_TEMP/txt-compose-source.tar.gz"
+
+            docker rm -f txt-compose-test
+            trap - EXIT
+          done
+
+          docker buildx build \
+            --platform linux/amd64,linux/arm64 \
+            "${labels[@]}" \
+            --tag "$IMAGE:$TAG" \
+            --tag "$IMAGE:latest" \
+            --push ./source
+
+          docker buildx imagetools inspect "$IMAGE:latest"
+          echo "Published $IMAGE:$TAG and $IMAGE:latest ($UPSTREAM_SHA)" >> "$GITHUB_STEP_SUMMARY"
